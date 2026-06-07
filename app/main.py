@@ -1,5 +1,9 @@
 import os
+
 from dotenv import load_dotenv
+
+load_dotenv()
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,7 +13,6 @@ from app.api.chat_api import router as chat_router
 from app.api.database_credentials_api import router as database_credentials_router
 from app.stores.session import db_session
 
-load_dotenv()
 db_session.Base.metadata.create_all(bind=db_session.engine)
 
 app = FastAPI()

@@ -15,7 +15,7 @@ class DatabaseSessionManager:
                 "DATABASE_URL is not set. Configure it in environment variables before starting the backend."
             )
 
-        self.engine = create_engine(self.database_url, fast_executemany=True)
+        self.engine = create_engine(self.database_url)
         self.SessionLocal = sessionmaker(
             bind=self.engine,
             autocommit=False,

@@ -16,7 +16,7 @@ import httpx
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain.tools import tool
-
+from langchain_tavily import TavilySearch
 
 logger = logging.getLogger(__name__)
 
@@ -184,7 +184,7 @@ class ChatService:
 
         vector_store = VectorStore(index_path=self.__get_user_index_path())
        
-        retrieved_docs = vector_store.similarity_search(query, k=3)
+        retrieved_docs = vector_store.similarity_search(query, k=10)
 
         if not retrieved_docs:
             return "No synced card context found for this user."
@@ -226,7 +226,7 @@ class ChatService:
     
         model = init_chat_model("gpt-5.2", model_provider="openai", http_client=client)
     
-        agent = create_agent(model, tools=[retrieve_context], system_prompt=system_prompt)
+        agent = create_agent(model, tools=[retrieve_context, TavilySearch()], system_prompt=system_prompt)
             
         messages = []
                 

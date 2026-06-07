@@ -1,0 +1,31 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: >
+      sh -c "
+      until uv run python -c \"import os; from sqlalchemy import create_engine, text; conn = create_engine(os.getenv('DATABASE_URL')).connect(); conn.execute(text('select 1')); conn.close()\" >/dev/null 2>&1; do
+        echo 'Waiting for PostgreSQL to become healthy...';
+        sleep 2;
+      done;
+      echo 'PostgreSQL is ready. Starting backend...';
+      exec uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+      "
+    env_file:
+      - ./.env
+    ports:
+      - "5001:8000"
+    volumes:
+      - ./certs:/app/certs:ro
+    environment:
+      DATABASE_URL: "${DATABASE_URL:-postgresql+psycopg2://DilipK:password@host.docker.internal:5432/DevPilotAI}"
+      JWT_SECRET_KEY: "${JWT_SECRET_KEY}"
+      DB_CREDENTIALS_ENCRYPTION_KEY: "${DB_CREDENTIALS_ENCRYPTION_KEY}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5000,http://127.0.0.1:5000,https://localhost:3000,https://127.0.0.1:3000}"
+    networks:
+      - shared-network
+
+networks:
+  shared-network:    
+    driver: bridge
