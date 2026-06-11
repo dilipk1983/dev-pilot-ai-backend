@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 from app.dependencies import get_current_user_id, get_current_user_name
@@ -219,6 +219,22 @@ class ChatService:
         """Create a new user card using the existing cards service."""
         return self.card_tools.create_card(type, category, content)
 
+    def __get_current_time(self, timezone_name: str | None = None) -> str:
+        """Return the current time for the requested timezone or UTC by default."""
+        from zoneinfo import ZoneInfo
+
+        normalized_tz = (timezone_name or "").strip()
+        if normalized_tz:
+            try:
+                tz = ZoneInfo(normalized_tz)
+            except Exception:
+                return f"Unsupported timezone '{timezone_name}'. Please provide a valid IANA timezone like Europe/London."
+            now = datetime.now(tz)
+            return f"{now.strftime('%Y-%m-%d %H:%M:%S %Z%z')}"
+
+        now = datetime.now(timezone.utc)
+        return now.strftime("%Y-%m-%d %H:%M:%S UTC")
+
     def run_llm(self, query: str, chat_history: List[ChatMessage] = None) -> Dict[str, Any]:
         """
         Run the RAG pipeline to answer a query using retrieved documentation.
@@ -244,6 +260,11 @@ class ChatService:
             return self.__create_card(type, category, content)
 
         @tool(response_format="content")
+        def get_current_time(timezone: str | None = None) -> str:
+            """Return the current server time for a timezone, or UTC if no timezone is provided."""
+            return self.__get_current_time(timezone)
+
+        @tool(response_format="content")
         def sync_cards() -> str:
             """Sync the current user's cards into the vector index."""
             return self.__sync_cards()
@@ -261,6 +282,7 @@ class ChatService:
         system_prompt = (
             "You are a helpful AI assistant that answers questions based on the user's card information. "
             "You have access to tools that retrieve, create, update, and delete cards. "
+            "For time, date, or timezone questions, use the get_current_time tool and do not answer from memory. "
             "Use the retrieval tool first to find relevant cards before answering questions. "
             "If the user asks to create, add, or generate a card, use the create_card tool. "
             "If the user asks to sync, refresh, index, or rebuild card context, use the sync_cards tool. "
@@ -269,13 +291,14 @@ class ChatService:
             "If the user asks to remove or delete a card, ask for the confirmation and then use the delete_card tool with the card content or title that identifies it.  "
             "When creating or updating a card, choose the card type, category, title, and content wisely based on the user's request. "
             "If the required details are unclear, ask the user for the missing information instead of guessing. "
-            "Always use the available tools to answer as accurately as possible. "
+            "Always use the available tools to answer as accurately as possible." \
+            "You can use TavilySearch() to search for the current time based on user location or any other web search. "
         )
         client = self.__build_http_client()
     
         model = init_chat_model("gpt-5.2", model_provider="openai", http_client=client)
     
-        agent = create_agent(model, tools=[retrieve_context, create_card, update_card, delete_card, sync_cards, TavilySearch()], system_prompt=system_prompt)
+        agent = create_agent(model, tools=[retrieve_context, create_card, update_card, delete_card, sync_cards, get_current_time, TavilySearch()], system_prompt=system_prompt)
             
         messages = []
                 

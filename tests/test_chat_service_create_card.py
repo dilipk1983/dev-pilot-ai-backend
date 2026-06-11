@@ -112,6 +112,18 @@ class ChatServiceCreateCardTests(unittest.TestCase):
 
         self.assertIn("synced successfully", result)
 
+    def test_get_current_time_returns_timezone_value(self) -> None:
+        user = User(name="Tester", username="tester", passwordHash="hash")
+        self.session.add(user)
+        self.session.commit()
+        self.session.refresh(user)
+
+        chat_service = ChatService(db=self.session, current_user_id=user.id, current_user_name="Tester")
+
+        result = chat_service._ChatService__get_current_time("Europe/London")
+
+        self.assertIn("Europe/London", result)
+
 
 if __name__ == "__main__":
     unittest.main()
