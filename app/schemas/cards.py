@@ -4,14 +4,14 @@ from pydantic import BaseModel
 
 
 class CardBase(BaseModel):
-    title: str
+    title: Optional[str] = None
     category: Optional[str] = None
     content: Optional[str] = None
     cardType: Optional[str] = None
 
 
 class CardCreate(CardBase):
-    pass
+    title: str
 
 
 class CardUpdate(CardBase):

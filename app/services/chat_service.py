@@ -9,7 +9,8 @@ from app.models.chat_history import ChatMessage as ChatMessageModel
 from app.models.chat_session import ChatSession as ChatSessionModel
 from app.schemas.chat import ChatMessage, ChatRequest, ChatResponse, ChatSession, ChatSessionDetail, ChatSessionSummary, SaveResponse
 from app.models.user import User
-from app.stores.vector_store import VectorStore
+from app.services.chat_card_tools import ChatCardTools
+from app.services.sync_service import SyncService
 import os
 from typing import Any, Dict, List
 import httpx
@@ -41,6 +42,12 @@ class ChatService:
         self.db = db
         self.current_user_id = current_user_id
         self.current_user_name = current_user_name
+        self.card_tools = ChatCardTools(
+            db=self.db,
+            current_user_id=self.current_user_id,
+            current_user_name=self.current_user_name,
+            sync_service_cls=SyncService,
+        )
 
     def chat(self, payload: ChatRequest):
         user = self.db.query(User).filter(User.id == self.current_user_id).first()
@@ -177,25 +184,40 @@ class ChatService:
     
 
     def __get_user_index_path(self) -> str:
-        return f"{self.BASE_INDEX_PATH}/user_{self.current_user_id}"
-    
+        return self.card_tools._ChatCardTools__get_user_index_path()
+
     def __retrieve_context(self, query: str):
         """Retrieve relevant user data from the vector store to help answer user queries."""
+        return self.card_tools.retrieve_context(query)
 
-        vector_store = VectorStore(index_path=self.__get_user_index_path())
-       
-        retrieved_docs = vector_store.similarity_search(query, k=10)
+    def __delete_card(self, search_text: str) -> str:
+        """Delete a user card by matching the provided text against card content."""
+        return self.card_tools.delete_card(search_text)
 
-        if not retrieved_docs:
-            return "No synced card context found for this user."
-
-        # Serialize documents for the model
-        serialized = "\n\n".join(
-            (f"Source: {doc.metadata.get('card_title', '')}\n\nContent: {doc.page_content}")
-            for doc in retrieved_docs
+    def __update_card(
+        self,
+        search_text: str,
+        title: str | None = None,
+        category: str | None = None,
+        content: str | None = None,
+        card_type: str | None = None,
+    ) -> str:
+        """Update a user card by matching the provided text against card content or title."""
+        return self.card_tools.update_card(
+            search_text,
+            title=title,
+            category=category,
+            content=content,
+            card_type=card_type,
         )
 
-        return serialized
+    def __sync_cards(self) -> str:
+        """Sync the current user's cards using the existing sync service."""
+        return self.card_tools.sync_cards()
+
+    def __create_card(self, type: str, category: str, content: str) -> str:
+        """Create a new user card using the existing cards service."""
+        return self.card_tools.create_card(type, category, content)
 
     def run_llm(self, query: str, chat_history: List[ChatMessage] = None) -> Dict[str, Any]:
         """
@@ -215,18 +237,45 @@ class ChatService:
         def retrieve_context(query: str) -> str:
             """Retrieve relevant user card context for the current query."""
             return self.__retrieve_context(query)
+        
+        @tool(response_format="content")
+        def create_card(type: str, category: str, content: str) -> str:
+            """Create a new user card."""
+            return self.__create_card(type, category, content)
+
+        @tool(response_format="content")
+        def sync_cards() -> str:
+            """Sync the current user's cards into the vector index."""
+            return self.__sync_cards()
+
+        @tool(response_format="content")
+        def update_card(search: str, title: str | None = None, category: str | None = None, content: str | None = None, card_type: str | None = None) -> str:
+            """Update a user card matching the search text."""
+            return self.__update_card(search, title=title, category=category, content=content, card_type=card_type)
+           
+        @tool(response_format="content")    
+        def delete_card(search: str) -> str:
+            """Delete a user card matching the search text."""
+            return self.__delete_card(search)   
             
         system_prompt = (
-            "You are a helpful AI assistant that answers questions based on users cards information "
-            "You have access to a tool that retrieves relevant cards. "
-            "Use the tool to find relevant information before answering questions. "           
-            "If you cannot find the answer in the retrieved cards, use your own knowledge to answer."
+            "You are a helpful AI assistant that answers questions based on the user's card information. "
+            "You have access to tools that retrieve, create, update, and delete cards. "
+            "Use the retrieval tool first to find relevant cards before answering questions. "
+            "If the user asks to create, add, or generate a card, use the create_card tool. "
+            "If the user asks to sync, refresh, index, or rebuild card context, use the sync_cards tool. "
+            "If the user asks to update or modify an existing card, use the update_card tool and pass the matching search text plus the fields to change. "
+            "never delete card immediately without confirmation."
+            "If the user asks to remove or delete a card, ask for the confirmation and then use the delete_card tool with the card content or title that identifies it.  "
+            "When creating or updating a card, choose the card type, category, title, and content wisely based on the user's request. "
+            "If the required details are unclear, ask the user for the missing information instead of guessing. "
+            "Always use the available tools to answer as accurately as possible. "
         )
         client = self.__build_http_client()
     
         model = init_chat_model("gpt-5.2", model_provider="openai", http_client=client)
     
-        agent = create_agent(model, tools=[retrieve_context, TavilySearch()], system_prompt=system_prompt)
+        agent = create_agent(model, tools=[retrieve_context, create_card, update_card, delete_card, sync_cards, TavilySearch()], system_prompt=system_prompt)
             
         messages = []
                 
